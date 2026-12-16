@@ -1,0 +1,69 @@
+{
+  "name": "claim_adjuster_review",
+  "version": 1,
+  "jsonSchema": {
+    "$schema": "http://json-schema.org/draft-07/schema",
+    "properties": {
+      "claimId": { "type": "string" },
+      "claimAmount": { "type": "number" },
+      "incidentDescription": { "type": "string" },
+      "damageEstimate": { "type": "number" },
+      "fraudScore": { "type": "number" },
+      "aiSummary": { "type": "string" },
+      "aiSeverity": { "type": "string" },
+      "aiFraudRisk": { "type": "string" },
+      "aiFraudSignals": { "type": "array", "items": { "type": "string" } },
+      "aiRecommendation": { "type": "string" },
+      "aiRationale": { "type": "string" },
+      "approved": { "type": "boolean" },
+      "adjusterComment": { "type": "string" }
+    },
+    "required": ["approved"]
+  },
+  "templateUI": {
+    "type": "VerticalLayout",
+    "elements": [
+      {
+        "type": "Group",
+        "label": "Claim",
+        "elements": [
+          {
+            "type": "HorizontalLayout",
+            "elements": [
+              { "type": "Control", "scope": "#/properties/claimId", "label": "Claim ID", "options": { "readonly": true } },
+              { "type": "Control", "scope": "#/properties/claimAmount", "label": "Claimed (USD)", "options": { "readonly": true } },
+              { "type": "Control", "scope": "#/properties/damageEstimate", "label": "Estimate (USD)", "options": { "readonly": true } }
+            ]
+          },
+          { "type": "Control", "scope": "#/properties/incidentDescription", "label": "Customer description", "options": { "readonly": true, "multi": true } }
+        ]
+      },
+      {
+        "type": "Group",
+        "label": "AI triage (gpt-4o-mini)",
+        "elements": [
+          { "type": "Control", "scope": "#/properties/aiSummary", "label": "Summary", "options": { "readonly": true, "multi": true } },
+          {
+            "type": "HorizontalLayout",
+            "elements": [
+              { "type": "Control", "scope": "#/properties/aiSeverity", "label": "Severity", "options": { "readonly": true } },
+              { "type": "Control", "scope": "#/properties/aiFraudRisk", "label": "Fraud risk", "options": { "readonly": true } },
+              { "type": "Control", "scope": "#/properties/fraudScore", "label": "Legacy rules score", "options": { "readonly": true } },
+              { "type": "Control", "scope": "#/properties/aiRecommendation", "label": "Recommendation", "options": { "readonly": true } }
+            ]
+          },
+          { "type": "Control", "scope": "#/properties/aiFraudSignals", "label": "Fraud signals", "options": { "readonly": true } },
+          { "type": "Control", "scope": "#/properties/aiRationale", "label": "Rationale", "options": { "readonly": true, "multi": true } }
+        ]
+      },
+      {
+        "type": "Group",
+        "label": "Adjuster decision",
+        "elements": [
+          { "type": "Control", "scope": "#/properties/approved", "label": "Approve claim" },
+          { "type": "Control", "scope": "#/properties/adjusterComment", "label": "Comment", "options": { "multi": true } }
+        ]
+      }
+    ]
+  }
+}

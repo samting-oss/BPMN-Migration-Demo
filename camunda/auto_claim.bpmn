@@ -1,0 +1,288 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="Definitions_auto_claim" targetNamespace="http://bpmn.io/schema/bpmn" exporter="Camunda Modeler" exporterVersion="5.54.0">
+  <bpmn:process id="auto_claim" name="Auto Claim (FNOL)" isExecutable="true" camunda:historyTimeToLive="P1D">
+    <bpmn:startEvent id="start" name="Claim submitted">
+      <bpmn:extensionElements>
+        <camunda:formData>
+          <camunda:formField id="claimId" label="Claim ID" type="string" defaultValue="CLM-1001" />
+          <camunda:formField id="policyNumber" label="Policy number" type="string" defaultValue="POL-55821" />
+          <camunda:formField id="claimAmount" label="Claim amount (USD)" type="long" defaultValue="1850" />
+          <camunda:formField id="incidentDescription" label="What happened?" type="string" />
+          <camunda:formField id="incidentDate" label="Incident date (YYYY-MM-DD)" type="string" />
+        </camunda:formData>
+      </bpmn:extensionElements>
+      <bpmn:outgoing>f_start_validate</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:scriptTask id="validate_policy" name="Validate Policy" scriptFormat="groovy">
+      <bpmn:incoming>f_start_validate</bpmn:incoming>
+      <bpmn:outgoing>f_validate_fork</bpmn:outgoing>
+      <bpmn:script>// Legacy: policy lookup hand-coded in Groovy inside the process model
+def conn = new URL("https://orkes-api-tester.orkesconductor.com/api").openConnection()
+conn.setRequestMethod("GET")
+conn.setRequestProperty("Accept", "application/json")
+def body = conn.inputStream.text
+def valid = policyNumber != null &amp;&amp; policyNumber.startsWith("POL-")
+execution.setVariable("policyValid", valid)
+execution.setVariable("policyStatus", valid ? "ACTIVE" : "NOT_FOUND")
+execution.setVariable("policyLookupResponse", body)</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:parallelGateway id="fork_checks" name="Run checks">
+      <bpmn:incoming>f_validate_fork</bpmn:incoming>
+      <bpmn:outgoing>f_fork_fraud</bpmn:outgoing>
+      <bpmn:outgoing>f_fork_estimate</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:scriptTask id="fraud_check" name="Rules-based Fraud Check" scriptFormat="groovy">
+      <bpmn:incoming>f_fork_fraud</bpmn:incoming>
+      <bpmn:outgoing>f_fraud_join</bpmn:outgoing>
+      <bpmn:script>// Legacy: hard-coded fraud rules nobody wants to touch
+def score = 0
+def text = (incidentDescription ?: "").toLowerCase()
+if (claimAmount &gt; 20000) score += 30
+["no witnesses", "cash", "last week", "burned", "stolen"].each { kw -&gt;
+  if (text.contains(kw)) score += 15
+}
+execution.setVariable("fraudScore", Math.min(score, 100) as Integer)</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:scriptTask id="estimate_damage" name="Estimate Damage" scriptFormat="groovy">
+      <bpmn:incoming>f_fork_estimate</bpmn:incoming>
+      <bpmn:outgoing>f_estimate_join</bpmn:outgoing>
+      <bpmn:script>// Legacy: flat-rate estimate formula
+execution.setVariable("damageEstimate", Math.round(claimAmount * 0.92) as Long)
+execution.setVariable("repairShop", "Preferred Auto Body #12")</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:parallelGateway id="join_checks" name="Checks done">
+      <bpmn:incoming>f_fraud_join</bpmn:incoming>
+      <bpmn:incoming>f_estimate_join</bpmn:incoming>
+      <bpmn:outgoing>f_join_auto</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:exclusiveGateway id="auto_approve_gw" name="Auto-approve" default="f_auto_no">
+      <bpmn:incoming>f_join_auto</bpmn:incoming>
+      <bpmn:outgoing>f_auto_yes</bpmn:outgoing>
+      <bpmn:outgoing>f_auto_no</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:userTask id="adjuster_review" name="Adjuster Review" camunda:assignee="demo">
+      <bpmn:extensionElements>
+        <camunda:formData>
+          <camunda:formField id="claimId" label="Claim ID" type="string">
+            <camunda:validation>
+              <camunda:constraint name="readonly" />
+            </camunda:validation>
+          </camunda:formField>
+          <camunda:formField id="claimAmount" label="Claim amount (USD)" type="long">
+            <camunda:validation>
+              <camunda:constraint name="readonly" />
+            </camunda:validation>
+          </camunda:formField>
+          <camunda:formField id="fraudScore" label="Fraud score (rules)" type="long">
+            <camunda:validation>
+              <camunda:constraint name="readonly" />
+            </camunda:validation>
+          </camunda:formField>
+          <camunda:formField id="damageEstimate" label="Damage estimate" type="long">
+            <camunda:validation>
+              <camunda:constraint name="readonly" />
+            </camunda:validation>
+          </camunda:formField>
+          <camunda:formField id="approved" label="Approve claim?" type="boolean" />
+          <camunda:formField id="adjusterComment" label="Comment" type="string" />
+        </camunda:formData>
+      </bpmn:extensionElements>
+      <bpmn:incoming>f_auto_no</bpmn:incoming>
+      <bpmn:outgoing>f_review_decision</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="decision_gw" name="Approved" default="f_decision_no">
+      <bpmn:incoming>f_review_decision</bpmn:incoming>
+      <bpmn:outgoing>f_decision_yes</bpmn:outgoing>
+      <bpmn:outgoing>f_decision_no</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:exclusiveGateway id="payout_merge" name="">
+      <bpmn:incoming>f_auto_yes</bpmn:incoming>
+      <bpmn:incoming>f_decision_yes</bpmn:incoming>
+      <bpmn:outgoing>f_merge_payout</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:scriptTask id="issue_payout" name="Issue Payout" scriptFormat="groovy">
+      <bpmn:incoming>f_merge_payout</bpmn:incoming>
+      <bpmn:outgoing>f_payout_end</bpmn:outgoing>
+      <bpmn:script>execution.setVariable("payoutAmount", damageEstimate)
+execution.setVariable("payoutReference", "PAY-" + claimId)
+execution.setVariable("claimStatus", "PAID")</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:scriptTask id="send_denial" name="Send Denial" scriptFormat="groovy">
+      <bpmn:incoming>f_decision_no</bpmn:incoming>
+      <bpmn:outgoing>f_denial_end</bpmn:outgoing>
+      <bpmn:script>execution.setVariable("claimStatus", "DENIED")
+execution.setVariable("denialLetter", "Claim " + claimId + " was denied after adjuster review.")</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:endEvent id="end_paid" name="Claim paid">
+      <bpmn:incoming>f_payout_end</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="end_denied" name="Claim denied">
+      <bpmn:incoming>f_denial_end</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="f_start_validate" sourceRef="start" targetRef="validate_policy" />
+    <bpmn:sequenceFlow id="f_validate_fork" sourceRef="validate_policy" targetRef="fork_checks" />
+    <bpmn:sequenceFlow id="f_fork_fraud" sourceRef="fork_checks" targetRef="fraud_check" />
+    <bpmn:sequenceFlow id="f_fork_estimate" sourceRef="fork_checks" targetRef="estimate_damage" />
+    <bpmn:sequenceFlow id="f_fraud_join" sourceRef="fraud_check" targetRef="join_checks" />
+    <bpmn:sequenceFlow id="f_estimate_join" sourceRef="estimate_damage" targetRef="join_checks" />
+    <bpmn:sequenceFlow id="f_join_auto" sourceRef="join_checks" targetRef="auto_approve_gw" />
+    <bpmn:sequenceFlow id="f_auto_yes" name="amount &#60; 5k and low fraud" sourceRef="auto_approve_gw" targetRef="payout_merge">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${claimAmount &lt; 5000 &amp;&amp; fraudScore &lt; 50}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="f_auto_no" name="needs review" sourceRef="auto_approve_gw" targetRef="adjuster_review" />
+    <bpmn:sequenceFlow id="f_review_decision" sourceRef="adjuster_review" targetRef="decision_gw" />
+    <bpmn:sequenceFlow id="f_decision_yes" name="approved" sourceRef="decision_gw" targetRef="payout_merge">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${approved}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="f_decision_no" name="denied" sourceRef="decision_gw" targetRef="send_denial" />
+    <bpmn:sequenceFlow id="f_merge_payout" sourceRef="payout_merge" targetRef="issue_payout" />
+    <bpmn:sequenceFlow id="f_payout_end" sourceRef="issue_payout" targetRef="end_paid" />
+    <bpmn:sequenceFlow id="f_denial_end" sourceRef="send_denial" targetRef="end_denied" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="D_auto_claim">
+    <bpmndi:BPMNPlane id="P_auto_claim" bpmnElement="auto_claim">
+      <bpmndi:BPMNShape id="start_di" bpmnElement="start">
+        <dc:Bounds x="152" y="232" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="130" y="275" width="80" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="validate_policy_di" bpmnElement="validate_policy">
+        <dc:Bounds x="240" y="210" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="fork_checks_di" bpmnElement="fork_checks">
+        <dc:Bounds x="395" y="225" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="390" y="282" width="60" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="fraud_check_di" bpmnElement="fraud_check">
+        <dc:Bounds x="490" y="100" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="estimate_damage_di" bpmnElement="estimate_damage">
+        <dc:Bounds x="490" y="320" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="join_checks_di" bpmnElement="join_checks">
+        <dc:Bounds x="635" y="225" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="625" y="282" width="70" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="auto_approve_gw_di" bpmnElement="auto_approve_gw" isMarkerVisible="true">
+        <dc:Bounds x="735" y="225" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="722" y="282" width="76" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="adjuster_review_di" bpmnElement="adjuster_review">
+        <dc:Bounds x="840" y="210" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="decision_gw_di" bpmnElement="decision_gw" isMarkerVisible="true">
+        <dc:Bounds x="995" y="225" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1050" y="262" width="60" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="payout_merge_di" bpmnElement="payout_merge" isMarkerVisible="true">
+        <dc:Bounds x="1105" y="225" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="issue_payout_di" bpmnElement="issue_payout">
+        <dc:Bounds x="1210" y="210" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="send_denial_di" bpmnElement="send_denial">
+        <dc:Bounds x="1080" y="350" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end_paid_di" bpmnElement="end_paid">
+        <dc:Bounds x="1372" y="232" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1360" y="275" width="60" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end_denied_di" bpmnElement="end_denied">
+        <dc:Bounds x="1242" y="372" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1225" y="415" width="70" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="f_start_validate_di" bpmnElement="f_start_validate">
+        <di:waypoint x="188" y="250" />
+        <di:waypoint x="240" y="250" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_validate_fork_di" bpmnElement="f_validate_fork">
+        <di:waypoint x="340" y="250" />
+        <di:waypoint x="395" y="250" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_fork_fraud_di" bpmnElement="f_fork_fraud">
+        <di:waypoint x="420" y="225" />
+        <di:waypoint x="420" y="140" />
+        <di:waypoint x="490" y="140" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_fork_estimate_di" bpmnElement="f_fork_estimate">
+        <di:waypoint x="420" y="275" />
+        <di:waypoint x="420" y="360" />
+        <di:waypoint x="490" y="360" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_fraud_join_di" bpmnElement="f_fraud_join">
+        <di:waypoint x="590" y="140" />
+        <di:waypoint x="660" y="140" />
+        <di:waypoint x="660" y="225" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_estimate_join_di" bpmnElement="f_estimate_join">
+        <di:waypoint x="590" y="360" />
+        <di:waypoint x="660" y="360" />
+        <di:waypoint x="660" y="275" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_join_auto_di" bpmnElement="f_join_auto">
+        <di:waypoint x="685" y="250" />
+        <di:waypoint x="735" y="250" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_auto_yes_di" bpmnElement="f_auto_yes">
+        <di:waypoint x="760" y="225" />
+        <di:waypoint x="760" y="70" />
+        <di:waypoint x="1130" y="70" />
+        <di:waypoint x="1130" y="225" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="860" y="52" width="160" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_auto_no_di" bpmnElement="f_auto_no">
+        <di:waypoint x="785" y="250" />
+        <di:waypoint x="840" y="250" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="782" y="232" width="64" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_review_decision_di" bpmnElement="f_review_decision">
+        <di:waypoint x="940" y="250" />
+        <di:waypoint x="995" y="250" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_decision_yes_di" bpmnElement="f_decision_yes">
+        <di:waypoint x="1045" y="250" />
+        <di:waypoint x="1105" y="250" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1050" y="232" width="50" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_decision_no_di" bpmnElement="f_decision_no">
+        <di:waypoint x="1020" y="275" />
+        <di:waypoint x="1020" y="390" />
+        <di:waypoint x="1080" y="390" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1025" y="372" width="40" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_merge_payout_di" bpmnElement="f_merge_payout">
+        <di:waypoint x="1155" y="250" />
+        <di:waypoint x="1210" y="250" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_payout_end_di" bpmnElement="f_payout_end">
+        <di:waypoint x="1310" y="250" />
+        <di:waypoint x="1372" y="250" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_denial_end_di" bpmnElement="f_denial_end">
+        <di:waypoint x="1180" y="390" />
+        <di:waypoint x="1242" y="390" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

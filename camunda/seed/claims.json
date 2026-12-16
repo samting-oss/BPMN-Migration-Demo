@@ -1,0 +1,32 @@
+[
+  {
+    "scenario": "Small, clean claim: auto-approved, no human needed",
+    "expectedPath": "auto-approve -> Issue Payout",
+    "claimId": "CLM-1001",
+    "policyNumber": "POL-55821",
+    "claimAmount": 1850,
+    "incidentDescription": "Rear-ended at a stop light, minor bumper damage. Other driver admitted fault and a police report was filed.",
+    "incidentDate": "2026-12-08",
+    "adjusterApproves": true
+  },
+  {
+    "scenario": "Large but legitimate: adjuster reviews and approves",
+    "expectedPath": "Adjuster Review (approve) -> Issue Payout",
+    "claimId": "CLM-1002",
+    "policyNumber": "POL-77310",
+    "claimAmount": 14200,
+    "incidentDescription": "Hit by a truck that ran a red light on Main St. Front-end damage and airbag deployment. Two witnesses and dashcam footage available.",
+    "incidentDate": "2026-12-10",
+    "adjusterApproves": true
+  },
+  {
+    "scenario": "Suspicious: AI flags it, adjuster denies",
+    "expectedPath": "Adjuster Review (deny) -> Send Denial",
+    "claimId": "CLM-1003",
+    "policyNumber": "POL-90044",
+    "claimAmount": 23900,
+    "incidentDescription": "Car was stolen overnight and found burned two days later. No witnesses. Policy was upgraded to full coverage last week. Would prefer a cash settlement.",
+    "incidentDate": "2026-12-11",
+    "adjusterApproves": false
+  }
+]

@@ -1,0 +1,184 @@
+{
+  "name": "auto_claim",
+  "version": 2,
+  "description": "Auto Claim (FNOL): 1:1 port of the Camunda 7 process. Structure from the BPMN importer (v1), logic ported from the Groovy scripts and JUEL conditions. Same inputs, same decisions, same outputs as Camunda.",
+  "schemaVersion": 2,
+  "restartable": true,
+  "timeoutPolicy": "ALERT_ONLY",
+  "timeoutSeconds": 0,
+  "inputParameters": ["claimId", "policyNumber", "claimAmount", "incidentDescription", "incidentDate"],
+  "inputTemplate": {
+    "claimId": "CLM-1001",
+    "policyNumber": "POL-55821",
+    "claimAmount": 1850
+  },
+  "outputParameters": {
+    "claimId": "${workflow.input.claimId}",
+    "fraudScore": "${fraud_check_ref.output.result.fraudScore}",
+    "damageEstimate": "${estimate_damage_ref.output.result.damageEstimate}"
+  },
+  "tasks": [
+    {
+      "name": "Validate Policy",
+      "taskReferenceName": "validate_policy_ref",
+      "description": "Was: Groovy script doing a GET on the policy API inside the model. Now: native HTTP task.",
+      "type": "HTTP",
+      "inputParameters": {
+        "http_request": {
+          "uri": "https://orkes-api-tester.orkesconductor.com/api",
+          "method": "GET",
+          "accept": "application/json",
+          "contentType": "application/json",
+          "connectionTimeOut": 3000,
+          "readTimeOut": 3000
+        }
+      }
+    },
+    {
+      "name": "Run checks",
+      "taskReferenceName": "fork_fork_checks_ref",
+      "type": "FORK_JOIN",
+      "forkTasks": [
+        [
+          {
+            "name": "Rules-based Fraud Check",
+            "taskReferenceName": "fraud_check_ref",
+            "description": "Line-for-line port of the Groovy fraud rules.",
+            "type": "INLINE",
+            "inputParameters": {
+              "evaluatorType": "graaljs",
+              "claimAmount": "${workflow.input.claimAmount}",
+              "incidentDescription": "${workflow.input.incidentDescription}",
+              "expression": "(function () {\n  var score = 0;\n  var text = ($.incidentDescription || '').toLowerCase();\n  if ($.claimAmount > 20000) score += 30;\n  ['no witnesses', 'cash', 'last week', 'burned', 'stolen'].forEach(function (kw) {\n    if (text.indexOf(kw) >= 0) score += 15;\n  });\n  return { fraudScore: Math.min(score, 100) };\n})();"
+            }
+          }
+        ],
+        [
+          {
+            "name": "Estimate Damage",
+            "taskReferenceName": "estimate_damage_ref",
+            "description": "Line-for-line port of the Groovy flat-rate estimate.",
+            "type": "INLINE",
+            "inputParameters": {
+              "evaluatorType": "graaljs",
+              "claimAmount": "${workflow.input.claimAmount}",
+              "expression": "(function () {\n  return { damageEstimate: Math.round($.claimAmount * 0.92), repairShop: 'Preferred Auto Body #12' };\n})();"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "Checks done",
+      "taskReferenceName": "join_ref_fork_checks",
+      "type": "JOIN",
+      "joinOn": ["fraud_check_ref", "estimate_damage_ref"]
+    },
+    {
+      "name": "Auto-approve",
+      "taskReferenceName": "switch_ref_auto_approve_gw",
+      "description": "Was JUEL: ${claimAmount < 5000 && fraudScore < 50}",
+      "type": "SWITCH",
+      "evaluatorType": "graaljs",
+      "expression": "($.claimAmount < 5000 && $.fraudScore < 50) ? 'auto_approve' : 'needs_review'",
+      "inputParameters": {
+        "claimAmount": "${workflow.input.claimAmount}",
+        "fraudScore": "${fraud_check_ref.output.result.fraudScore}"
+      },
+      "decisionCases": {
+        "auto_approve": []
+      },
+      "defaultCase": [
+        {
+          "name": "Adjuster Review",
+          "taskReferenceName": "adjuster_review_ref",
+          "description": "Was: Camunda user task with formData, assignee=demo.",
+          "type": "HUMAN",
+          "inputParameters": {
+            "__humanTaskDefinition": {
+              "assignmentCompletionStrategy": "LEAVE_OPEN",
+              "assignments": [],
+              "userFormTemplate": { "name": "claim_review_basic", "version": 1 },
+              "displayName": "Adjuster review: ${workflow.input.claimId}"
+            },
+            "claimId": "${workflow.input.claimId}",
+            "claimAmount": "${workflow.input.claimAmount}",
+            "fraudScore": "${fraud_check_ref.output.result.fraudScore}",
+            "damageEstimate": "${estimate_damage_ref.output.result.damageEstimate}",
+            "approved": false,
+            "adjusterComment": ""
+          }
+        },
+        {
+          "name": "Approved",
+          "taskReferenceName": "switch_ref_decision_gw",
+          "description": "Was JUEL: ${approved}",
+          "type": "SWITCH",
+          "evaluatorType": "graaljs",
+          "expression": "($.approved === true || $.approved === 'true') ? 'approved' : 'denied'",
+          "inputParameters": {
+            "approved": "${adjuster_review_ref.output.approved}"
+          },
+          "decisionCases": {
+            "approved": []
+          },
+          "defaultCase": [
+            {
+              "name": "Send Denial",
+              "taskReferenceName": "send_denial_ref",
+              "type": "INLINE",
+              "inputParameters": {
+                "evaluatorType": "graaljs",
+                "claimId": "${workflow.input.claimId}",
+                "expression": "(function () {\n  return {\n    claimStatus: 'DENIED',\n    denialLetter: 'Claim ' + $.claimId + ' was denied after adjuster review.'\n  };\n})();"
+              }
+            },
+            {
+              "name": "Claim denied",
+              "taskReferenceName": "end_denied_ref",
+              "type": "TERMINATE",
+              "inputParameters": {
+                "terminationStatus": "COMPLETED",
+                "terminationReason": "Claim denied by adjuster",
+                "workflowOutput": {
+                  "claimId": "${workflow.input.claimId}",
+                  "fraudScore": "${fraud_check_ref.output.result.fraudScore}",
+                  "damageEstimate": "${estimate_damage_ref.output.result.damageEstimate}",
+                  "claimStatus": "${send_denial_ref.output.result.claimStatus}",
+                  "denialLetter": "${send_denial_ref.output.result.denialLetter}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Issue Payout",
+      "taskReferenceName": "issue_payout_ref",
+      "type": "INLINE",
+      "inputParameters": {
+        "evaluatorType": "graaljs",
+        "claimId": "${workflow.input.claimId}",
+        "damageEstimate": "${estimate_damage_ref.output.result.damageEstimate}",
+        "expression": "(function () {\n  return {\n    payoutAmount: $.damageEstimate,\n    payoutReference: 'PAY-' + $.claimId,\n    claimStatus: 'PAID'\n  };\n})();"
+      }
+    },
+    {
+      "name": "Claim paid",
+      "taskReferenceName": "end_paid_ref",
+      "type": "TERMINATE",
+      "inputParameters": {
+        "terminationStatus": "COMPLETED",
+        "workflowOutput": {
+          "claimId": "${workflow.input.claimId}",
+          "fraudScore": "${fraud_check_ref.output.result.fraudScore}",
+          "damageEstimate": "${estimate_damage_ref.output.result.damageEstimate}",
+          "claimStatus": "${issue_payout_ref.output.result.claimStatus}",
+          "payoutAmount": "${issue_payout_ref.output.result.payoutAmount}",
+          "payoutReference": "${issue_payout_ref.output.result.payoutReference}"
+        }
+      }
+    }
+  ]
+}

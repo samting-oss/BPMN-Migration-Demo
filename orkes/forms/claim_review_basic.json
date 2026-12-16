@@ -1,0 +1,27 @@
+{
+  "name": "claim_review_basic",
+  "version": 1,
+  "jsonSchema": {
+    "$schema": "http://json-schema.org/draft-07/schema",
+    "properties": {
+      "claimId": { "type": "string" },
+      "claimAmount": { "type": "number" },
+      "fraudScore": { "type": "number" },
+      "damageEstimate": { "type": "number" },
+      "approved": { "type": "boolean" },
+      "adjusterComment": { "type": "string" }
+    },
+    "required": ["approved"]
+  },
+  "templateUI": {
+    "type": "VerticalLayout",
+    "elements": [
+      { "type": "Control", "scope": "#/properties/claimId", "label": "Claim ID", "options": { "readonly": true } },
+      { "type": "Control", "scope": "#/properties/claimAmount", "label": "Claim amount (USD)", "options": { "readonly": true } },
+      { "type": "Control", "scope": "#/properties/fraudScore", "label": "Fraud score (rules)", "options": { "readonly": true } },
+      { "type": "Control", "scope": "#/properties/damageEstimate", "label": "Damage estimate", "options": { "readonly": true } },
+      { "type": "Control", "scope": "#/properties/approved", "label": "Approve claim?" },
+      { "type": "Control", "scope": "#/properties/adjusterComment", "label": "Comment" }
+    ]
+  }
+}

@@ -1,0 +1,254 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:camunda="http://camunda.org/schema/1.0/bpmn" id="Definitions_1" targetNamespace="http://bpmn.io/schema/bpmn" exporter="Camunda Modeler" exporterVersion="5.54.0">
+  <bpmn:process id="OSS_Workflow" name="OSS_Workflow" isExecutable="true" camunda:historyTimeToLive="P1D">
+    <bpmn:startEvent id="start" name="Start (userId)">
+      <bpmn:extensionElements>
+        <camunda:formData>
+          <camunda:formField id="userId" label="userId" type="string" />
+        </camunda:formData>
+      </bpmn:extensionElements>
+      <bpmn:outgoing>f_start_http_ref</bpmn:outgoing>
+    </bpmn:startEvent>
+    <bpmn:scriptTask id="http_ref" name="http_ref" scriptFormat="groovy">
+      <bpmn:extensionElements />
+      <bpmn:incoming>f_start_http_ref</bpmn:incoming>
+      <bpmn:outgoing>f_http_ref_switch_ref</bpmn:outgoing>
+      <bpmn:script>// GET https://orkes-api-tester.orkesconductor.com/api
+def conn = new URL("https://orkes-api-tester.orkesconductor.com/api").openConnection()
+conn.setRequestMethod("GET")
+conn.setRequestProperty("Accept", "application/json")
+conn.setRequestProperty("Content-Type", "application/json")
+execution.setVariable("http_ref_response", conn.inputStream.text)</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:exclusiveGateway id="switch_ref" name="randomInt &#62; 1000?" default="f_switch_ref_http_ref_2">
+      <bpmn:incoming>f_http_ref_switch_ref</bpmn:incoming>
+      <bpmn:outgoing>f_switch_ref_http_ref_1</bpmn:outgoing>
+      <bpmn:outgoing>f_switch_ref_http_ref_2</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:scriptTask id="http_ref_1" name="http_ref_1" scriptFormat="groovy">
+      <bpmn:incoming>f_switch_ref_http_ref_1</bpmn:incoming>
+      <bpmn:outgoing>f_http_ref_1_merge</bpmn:outgoing>
+      <bpmn:script>// GET https://orkes-api-tester.orkesconductor.com/api
+def conn = new URL("https://orkes-api-tester.orkesconductor.com/api").openConnection()
+conn.setRequestMethod("GET")
+conn.setRequestProperty("Accept", "application/json")
+conn.setRequestProperty("Content-Type", "application/json")
+execution.setVariable("http_ref_1_response", conn.inputStream.text)</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:scriptTask id="http_ref_2" name="http_ref_2" scriptFormat="groovy">
+      <bpmn:incoming>f_switch_ref_http_ref_2</bpmn:incoming>
+      <bpmn:outgoing>f_http_ref_2_merge</bpmn:outgoing>
+      <bpmn:script>// GET https://orkes-api-tester.orkesconductor.com/api
+def conn = new URL("https://orkes-api-tester.orkesconductor.com/api").openConnection()
+conn.setRequestMethod("GET")
+conn.setRequestProperty("Accept", "application/json")
+conn.setRequestProperty("Content-Type", "application/json")
+execution.setVariable("http_ref_2_response", conn.inputStream.text)</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:exclusiveGateway id="merge" name="">
+      <bpmn:incoming>f_http_ref_1_merge</bpmn:incoming>
+      <bpmn:incoming>f_http_ref_2_merge</bpmn:incoming>
+      <bpmn:outgoing>f_merge_do_while_ref</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:scriptTask id="do_while_ref" name="do_while_ref (5x loop: http_ref_3)" scriptFormat="groovy">
+      <bpmn:incoming>f_merge_do_while_ref</bpmn:incoming>
+      <bpmn:outgoing>f_do_while_ref_fork_ref</bpmn:outgoing>
+      <bpmn:multiInstanceLoopCharacteristics isSequential="true">
+        <bpmn:loopCardinality>5</bpmn:loopCardinality>
+      </bpmn:multiInstanceLoopCharacteristics>
+      <bpmn:script>// GET https://orkes-api-tester.orkesconductor.com/api
+def conn = new URL("https://orkes-api-tester.orkesconductor.com/api").openConnection()
+conn.setRequestMethod("GET")
+conn.setRequestProperty("Accept", "application/json")
+conn.setRequestProperty("Content-Type", "application/json")
+execution.setVariable("do_while_ref_response", conn.inputStream.text)</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:parallelGateway id="fork_ref" name="fork_ref">
+      <bpmn:incoming>f_do_while_ref_fork_ref</bpmn:incoming>
+      <bpmn:outgoing>f_fork_ref_http_ref_5</bpmn:outgoing>
+      <bpmn:outgoing>f_fork_ref_http_ref_4</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:scriptTask id="http_ref_5" name="http_ref_5" scriptFormat="groovy">
+      <bpmn:incoming>f_fork_ref_http_ref_5</bpmn:incoming>
+      <bpmn:outgoing>f_http_ref_5_join_ref</bpmn:outgoing>
+      <bpmn:script>// GET https://orkes-api-tester.orkesconductor.com/api
+def conn = new URL("https://orkes-api-tester.orkesconductor.com/api").openConnection()
+conn.setRequestMethod("GET")
+conn.setRequestProperty("Accept", "application/json")
+conn.setRequestProperty("Content-Type", "application/json")
+execution.setVariable("http_ref_5_response", conn.inputStream.text)</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:scriptTask id="http_ref_4" name="http_ref_4" scriptFormat="groovy">
+      <bpmn:incoming>f_fork_ref_http_ref_4</bpmn:incoming>
+      <bpmn:outgoing>f_http_ref_4_join_ref</bpmn:outgoing>
+      <bpmn:script>// GET https://orkes-api-tester.orkescouctor.com/api
+def conn = new URL("https://orkes-api-tester.orkescouctor.com/api").openConnection()
+conn.setRequestMethod("GET")
+conn.setRequestProperty("Accept", "application/json")
+conn.setRequestProperty("Content-Type", "application/json")
+execution.setVariable("http_ref_4_response", conn.inputStream.text)</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:parallelGateway id="join_ref" name="join_ref">
+      <bpmn:incoming>f_http_ref_5_join_ref</bpmn:incoming>
+      <bpmn:incoming>f_http_ref_4_join_ref</bpmn:incoming>
+      <bpmn:outgoing>f_join_ref_http_ref_6</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:scriptTask id="http_ref_6" name="http_ref_6" scriptFormat="groovy">
+      <bpmn:incoming>f_join_ref_http_ref_6</bpmn:incoming>
+      <bpmn:outgoing>f_http_ref_6_end</bpmn:outgoing>
+      <bpmn:script>// GET https://orkes-api-tester.orkesconductor.com/api
+def conn = new URL("https://orkes-api-tester.orkesconductor.com/api").openConnection()
+conn.setRequestMethod("GET")
+conn.setRequestProperty("Accept", "application/json")
+conn.setRequestProperty("Content-Type", "application/json")
+execution.setVariable("http_ref_6_response", conn.inputStream.text)</bpmn:script>
+    </bpmn:scriptTask>
+    <bpmn:endEvent id="end" name="End">
+      <bpmn:incoming>f_http_ref_6_end</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="f_start_http_ref" name="" sourceRef="start" targetRef="http_ref" />
+    <bpmn:sequenceFlow id="f_http_ref_switch_ref" name="" sourceRef="http_ref" targetRef="switch_ref" />
+    <bpmn:sequenceFlow id="f_switch_ref_http_ref_1" name="greater_than" sourceRef="switch_ref" targetRef="http_ref_1">
+      <bpmn:conditionExpression xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="bpmn:tFormalExpression">${S(http_ref_response).prop('randomInt').numberValue() &gt; 1000}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="f_switch_ref_http_ref_2" name="default" sourceRef="switch_ref" targetRef="http_ref_2" />
+    <bpmn:sequenceFlow id="f_http_ref_1_merge" name="" sourceRef="http_ref_1" targetRef="merge" />
+    <bpmn:sequenceFlow id="f_http_ref_2_merge" name="" sourceRef="http_ref_2" targetRef="merge" />
+    <bpmn:sequenceFlow id="f_merge_do_while_ref" name="" sourceRef="merge" targetRef="do_while_ref" />
+    <bpmn:sequenceFlow id="f_do_while_ref_fork_ref" name="" sourceRef="do_while_ref" targetRef="fork_ref" />
+    <bpmn:sequenceFlow id="f_fork_ref_http_ref_5" name="" sourceRef="fork_ref" targetRef="http_ref_5" />
+    <bpmn:sequenceFlow id="f_fork_ref_http_ref_4" name="" sourceRef="fork_ref" targetRef="http_ref_4" />
+    <bpmn:sequenceFlow id="f_http_ref_5_join_ref" name="" sourceRef="http_ref_5" targetRef="join_ref" />
+    <bpmn:sequenceFlow id="f_http_ref_4_join_ref" name="" sourceRef="http_ref_4" targetRef="join_ref" />
+    <bpmn:sequenceFlow id="f_join_ref_http_ref_6" name="" sourceRef="join_ref" targetRef="http_ref_6" />
+    <bpmn:sequenceFlow id="f_http_ref_6_end" name="" sourceRef="http_ref_6" targetRef="end" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="D1">
+    <bpmndi:BPMNPlane id="P1" bpmnElement="OSS_Workflow">
+      <bpmndi:BPMNShape id="start_di" bpmnElement="start">
+        <dc:Bounds x="152" y="232" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="130" y="273" width="80" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="http_ref_di" bpmnElement="http_ref">
+        <dc:Bounds x="240" y="210" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="switch_ref_di" bpmnElement="switch_ref" isMarkerVisible="true">
+        <dc:Bounds x="415" y="225" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="400" y="280" width="80" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="http_ref_1_di" bpmnElement="http_ref_1">
+        <dc:Bounds x="510" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="http_ref_2_di" bpmnElement="http_ref_2">
+        <dc:Bounds x="510" y="340" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="merge_di" bpmnElement="merge" isMarkerVisible="true">
+        <dc:Bounds x="685" y="225" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="fork_ref_di" bpmnElement="fork_ref" isMarkerVisible="true">
+        <dc:Bounds x="955" y="225" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1015" y="243" width="80" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="http_ref_5_di" bpmnElement="http_ref_5">
+        <dc:Bounds x="1050" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="http_ref_4_di" bpmnElement="http_ref_4">
+        <dc:Bounds x="1050" y="340" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="join_ref_di" bpmnElement="join_ref" isMarkerVisible="true">
+        <dc:Bounds x="1225" y="225" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1210" y="280" width="80" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="http_ref_6_di" bpmnElement="http_ref_6">
+        <dc:Bounds x="1320" y="210" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end_di" bpmnElement="end">
+        <dc:Bounds x="1482" y="232" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1460" y="273" width="80" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="do_while_ref_di" bpmnElement="do_while_ref">
+        <dc:Bounds x="780" y="210" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="f_start_http_ref_di" bpmnElement="f_start_http_ref">
+        <di:waypoint x="188" y="250" />
+        <di:waypoint x="240" y="250" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_http_ref_switch_ref_di" bpmnElement="f_http_ref_switch_ref">
+        <di:waypoint x="340" y="250" />
+        <di:waypoint x="415" y="250" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_switch_ref_http_ref_1_di" bpmnElement="f_switch_ref_http_ref_1">
+        <di:waypoint x="440" y="225" />
+        <di:waypoint x="440" y="120" />
+        <di:waypoint x="510" y="120" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="450" y="178" width="70" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_switch_ref_http_ref_2_di" bpmnElement="f_switch_ref_http_ref_2">
+        <di:waypoint x="440" y="275" />
+        <di:waypoint x="440" y="380" />
+        <di:waypoint x="510" y="380" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="450" y="308" width="70" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_http_ref_1_merge_di" bpmnElement="f_http_ref_1_merge">
+        <di:waypoint x="610" y="120" />
+        <di:waypoint x="710" y="120" />
+        <di:waypoint x="710" y="225" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_http_ref_2_merge_di" bpmnElement="f_http_ref_2_merge">
+        <di:waypoint x="610" y="380" />
+        <di:waypoint x="710" y="380" />
+        <di:waypoint x="710" y="275" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_merge_do_while_ref_di" bpmnElement="f_merge_do_while_ref">
+        <di:waypoint x="735" y="250" />
+        <di:waypoint x="780" y="250" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_do_while_ref_fork_ref_di" bpmnElement="f_do_while_ref_fork_ref">
+        <di:waypoint x="880" y="250" />
+        <di:waypoint x="955" y="250" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_fork_ref_http_ref_5_di" bpmnElement="f_fork_ref_http_ref_5">
+        <di:waypoint x="980" y="225" />
+        <di:waypoint x="980" y="120" />
+        <di:waypoint x="1050" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_fork_ref_http_ref_4_di" bpmnElement="f_fork_ref_http_ref_4">
+        <di:waypoint x="980" y="275" />
+        <di:waypoint x="980" y="380" />
+        <di:waypoint x="1050" y="380" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_http_ref_5_join_ref_di" bpmnElement="f_http_ref_5_join_ref">
+        <di:waypoint x="1150" y="120" />
+        <di:waypoint x="1250" y="120" />
+        <di:waypoint x="1250" y="225" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_http_ref_4_join_ref_di" bpmnElement="f_http_ref_4_join_ref">
+        <di:waypoint x="1150" y="380" />
+        <di:waypoint x="1250" y="380" />
+        <di:waypoint x="1250" y="275" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_join_ref_http_ref_6_di" bpmnElement="f_join_ref_http_ref_6">
+        <di:waypoint x="1275" y="250" />
+        <di:waypoint x="1320" y="250" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f_http_ref_6_end_di" bpmnElement="f_http_ref_6_end">
+        <di:waypoint x="1420" y="250" />
+        <di:waypoint x="1482" y="250" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

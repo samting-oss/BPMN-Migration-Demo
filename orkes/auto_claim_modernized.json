@@ -1,0 +1,229 @@
+{
+  "name": "auto_claim",
+  "version": 3,
+  "description": "Auto claim (FNOL), migrated from Camunda 7 via BPMN import and modernized: real HTTP integrations with retries, LLM triage, and an adjuster review form with the AI findings.",
+  "schemaVersion": 2,
+  "restartable": true,
+  "timeoutPolicy": "ALERT_ONLY",
+  "timeoutSeconds": 0,
+  "inputParameters": ["claimId", "policyNumber", "claimAmount", "incidentDescription", "incidentDate"],
+  "outputParameters": {
+    "claimId": "${workflow.input.claimId}",
+    "aiSummary": "${ai_triage_ref.output.result.summary}",
+    "aiRecommendation": "${ai_triage_ref.output.result.recommendation}"
+  },
+  "tasks": [
+    {
+      "name": "Validate Policy",
+      "taskReferenceName": "validate_policy_ref",
+      "type": "HTTP",
+      "inputParameters": {
+        "http_request": {
+          "uri": "https://orkes-api-tester.orkesconductor.com/api?policyNumber=${workflow.input.policyNumber}",
+          "method": "GET",
+          "accept": "application/json",
+          "contentType": "application/json",
+          "connectionTimeOut": 3000,
+          "readTimeOut": 3000
+        }
+      },
+      "taskDefinition": {
+        "name": "Validate Policy",
+        "retryCount": 3,
+        "retryLogic": "EXPONENTIAL_BACKOFF",
+        "retryDelaySeconds": 2,
+        "timeoutSeconds": 60,
+        "responseTimeoutSeconds": 30,
+        "timeoutPolicy": "TIME_OUT_WF"
+      }
+    },
+    {
+      "name": "Run checks",
+      "taskReferenceName": "fork_fork_checks_ref",
+      "type": "FORK_JOIN",
+      "forkTasks": [
+        [
+          {
+            "name": "Rules-based Fraud Check",
+            "taskReferenceName": "fraud_check_ref",
+            "type": "INLINE",
+            "inputParameters": {
+              "evaluatorType": "graaljs",
+              "amount": "${workflow.input.claimAmount}",
+              "description": "${workflow.input.incidentDescription}",
+              "expression": "(function () {\n  var score = 0;\n  var text = ($.description || '').toLowerCase();\n  if ($.amount > 20000) score += 30;\n  ['no witnesses', 'cash', 'last week', 'burned', 'stolen'].forEach(function (kw) {\n    if (text.indexOf(kw) >= 0) score += 15;\n  });\n  return { fraudScore: Math.min(score, 100) };\n})();"
+            }
+          }
+        ],
+        [
+          {
+            "name": "Estimate Damage",
+            "taskReferenceName": "estimate_damage_ref",
+            "type": "INLINE",
+            "inputParameters": {
+              "evaluatorType": "graaljs",
+              "amount": "${workflow.input.claimAmount}",
+              "expression": "(function () {\n  return { damageEstimate: Math.round($.amount * 0.92), repairShop: 'Preferred Auto Body #12' };\n})();"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "name": "join",
+      "taskReferenceName": "join_ref_fork_checks",
+      "type": "JOIN",
+      "joinOn": ["fraud_check_ref", "estimate_damage_ref"]
+    },
+    {
+      "name": "AI Claim Triage",
+      "taskReferenceName": "ai_triage_ref",
+      "type": "LLM_CHAT_COMPLETE",
+      "inputParameters": {
+        "llmProvider": "OpenAI",
+        "model": "gpt-4o-mini",
+        "instructions": "claim_triage",
+        "messages": [
+          { "role": "user", "message": "Triage claim ${workflow.input.claimId} and respond with the json object only." }
+        ],
+        "jsonOutput": true,
+        "temperature": 0.1,
+        "maxTokens": 500,
+        "promptVariables": {
+          "claimId": "${workflow.input.claimId}",
+          "policyNumber": "${workflow.input.policyNumber}",
+          "policyStatus": "${validate_policy_ref.output.response.statusCode}",
+          "claimAmount": "${workflow.input.claimAmount}",
+          "incidentDate": "${workflow.input.incidentDate}",
+          "incidentDescription": "${workflow.input.incidentDescription}",
+          "fraudScore": "${fraud_check_ref.output.result.fraudScore}",
+          "damageEstimate": "${estimate_damage_ref.output.result.damageEstimate}"
+        }
+      }
+    },
+    {
+      "name": "Auto-approve",
+      "taskReferenceName": "switch_ref_auto_approve_gw",
+      "type": "SWITCH",
+      "evaluatorType": "graaljs",
+      "expression": "($.amount < 5000 && $.fraudScore < 50 && $.aiRisk === 'LOW') ? 'auto_approve' : 'needs_review'",
+      "inputParameters": {
+        "amount": "${workflow.input.claimAmount}",
+        "fraudScore": "${fraud_check_ref.output.result.fraudScore}",
+        "aiRisk": "${ai_triage_ref.output.result.fraudRisk}"
+      },
+      "decisionCases": {
+        "auto_approve": []
+      },
+      "defaultCase": [
+        {
+          "name": "Adjuster Review",
+          "taskReferenceName": "adjuster_review_ref",
+          "type": "HUMAN",
+          "inputParameters": {
+            "__humanTaskDefinition": {
+              "assignmentCompletionStrategy": "LEAVE_OPEN",
+              "assignments": [],
+              "userFormTemplate": { "name": "claim_adjuster_review", "version": 1 },
+              "displayName": "Adjuster review: ${workflow.input.claimId}"
+            },
+            "claimId": "${workflow.input.claimId}",
+            "claimAmount": "${workflow.input.claimAmount}",
+            "incidentDescription": "${workflow.input.incidentDescription}",
+            "damageEstimate": "${estimate_damage_ref.output.result.damageEstimate}",
+            "fraudScore": "${fraud_check_ref.output.result.fraudScore}",
+            "aiSummary": "${ai_triage_ref.output.result.summary}",
+            "aiSeverity": "${ai_triage_ref.output.result.severity}",
+            "aiFraudRisk": "${ai_triage_ref.output.result.fraudRisk}",
+            "aiFraudSignals": "${ai_triage_ref.output.result.fraudSignals}",
+            "aiRecommendation": "${ai_triage_ref.output.result.recommendation}",
+            "aiRationale": "${ai_triage_ref.output.result.rationale}",
+            "approved": false,
+            "adjusterComment": ""
+          }
+        },
+        {
+          "name": "Approved",
+          "taskReferenceName": "switch_ref_decision_gw",
+          "type": "SWITCH",
+          "evaluatorType": "graaljs",
+          "expression": "($.approved === true || $.approved === 'true') ? 'approved' : 'denied'",
+          "inputParameters": {
+            "approved": "${adjuster_review_ref.output.approved}"
+          },
+          "decisionCases": {
+            "approved": []
+          },
+          "defaultCase": [
+            {
+              "name": "Send Denial",
+              "taskReferenceName": "send_denial_ref",
+              "type": "INLINE",
+              "inputParameters": {
+                "evaluatorType": "graaljs",
+                "claimId": "${workflow.input.claimId}",
+                "comment": "${adjuster_review_ref.output.adjusterComment}",
+                "expression": "(function () {\n  return {\n    claimStatus: 'DENIED',\n    denialLetter: 'Claim ' + $.claimId + ' was denied after adjuster review. ' + ($.comment || '')\n  };\n})();"
+              }
+            },
+            {
+              "name": "Claim denied",
+              "taskReferenceName": "end_denied_ref",
+              "type": "TERMINATE",
+              "inputParameters": {
+                "terminationStatus": "COMPLETED",
+                "terminationReason": "Claim denied by adjuster",
+                "workflowOutput": {
+                  "claimId": "${workflow.input.claimId}",
+                  "claimStatus": "DENIED",
+                  "denialLetter": "${send_denial_ref.output.result.denialLetter}",
+                  "aiSummary": "${ai_triage_ref.output.result.summary}",
+                  "aiRecommendation": "${ai_triage_ref.output.result.recommendation}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Issue Payout",
+      "taskReferenceName": "issue_payout_ref",
+      "type": "HTTP",
+      "inputParameters": {
+        "http_request": {
+          "uri": "https://orkes-api-tester.orkesconductor.com/api?action=payout&claimId=${workflow.input.claimId}&amount=${estimate_damage_ref.output.result.damageEstimate}",
+          "method": "GET",
+          "accept": "application/json",
+          "contentType": "application/json",
+          "connectionTimeOut": 3000,
+          "readTimeOut": 3000
+        }
+      },
+      "taskDefinition": {
+        "name": "Issue Payout",
+        "retryCount": 3,
+        "retryLogic": "EXPONENTIAL_BACKOFF",
+        "retryDelaySeconds": 2,
+        "timeoutSeconds": 60,
+        "responseTimeoutSeconds": 30,
+        "timeoutPolicy": "TIME_OUT_WF"
+      }
+    },
+    {
+      "name": "Claim paid",
+      "taskReferenceName": "end_paid_ref",
+      "type": "TERMINATE",
+      "inputParameters": {
+        "terminationStatus": "COMPLETED",
+        "workflowOutput": {
+          "claimId": "${workflow.input.claimId}",
+          "claimStatus": "PAID",
+          "payoutAmount": "${estimate_damage_ref.output.result.damageEstimate}",
+          "aiSummary": "${ai_triage_ref.output.result.summary}",
+          "aiRecommendation": "${ai_triage_ref.output.result.recommendation}"
+        }
+      }
+    }
+  ]
+}
